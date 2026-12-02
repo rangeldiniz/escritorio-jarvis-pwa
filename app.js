@@ -5,6 +5,7 @@
 // digitados no aparelho e ficam no aparelho. Por isso a página pode ser pública
 // sem revelar de quem é o escritório.
 import * as cofre from './cofre.js';
+import * as nucleo from './nucleo.js';
 
 const CFG = 'escritorio.cfg';         // {dono, repo, token} — fica no aparelho
 const TRAVA = 'escritorio.trava';     // {erros, ate} — sobrevive a recarregar
@@ -28,7 +29,7 @@ const lido = (k, p = null) => { try { return JSON.parse(localStorage.getItem(k))
 // ── GitHub ────────────────────────────────────────────────────────────────
 // Tem de subir JUNTO com o CASCA do sw.js. É este carimbo que aparece na tela:
 // serve pra responder "o aparelho está rodando o código novo?" com leitura, não fé.
-const VERSAO_APP = 'v14';
+const VERSAO_APP = 'v15';
 const DADO_VELHO_MIN = 60;            // decisão do dono, 02/11: dado com mais de 1h fica vermelho
 
 async function gh(caminho, opcoes = {}) {
@@ -107,6 +108,7 @@ function adiarTrancamento() {
 function trancar() {
   chaves = null;            // a chave existe só enquanto o app está em uso
   estado = null;
+  nucleo.parar();           // trancado não gasta bateria desenhando partícula
   mostrar('trava');
 }
 
@@ -420,17 +422,21 @@ function organograma(e) {
     vagas.length && `<b class="ruim">${vagas.length} cadeira(s) vaga(s):</b> ${esc(vagas.map((c) => cargo(c.nome)).join(', '))}`,
     soltos.length && `<b>${soltos.length} agente(s) sem cargo:</b> ${esc(soltos.map((a) => legivel(a.nome)).join(', '))}`,
   ].filter(Boolean);
+  // v15: cada alerta leva a cor do PRÓPRIO grau na borda — antes a faixa inteira ficava vermelha
+  // por um item só, e o olho não achava qual era.
+  const grau = (x) => x.includes('class="ruim"') ? 'ruim' : x.includes('class="espera"') ? 'espera' : '';
   const faixa = `<div class="faixa ${mudos.length || vagas.length || divergentes.length || velho || fc?.parados?.length ? 'ruim' : 'bom'}">
-    ${alertas.map((x) => `<p>${x}</p>`).join('')}
+    ${alertas.map((x) => `<p class="${grau(x)}">${x}</p>`).join('')}
     ${mudos.length || vagas.length ? '' : '<p class="ok">✓ nenhum diretor mudo, nenhuma cadeira vaga</p>'}
     <small>${total} cadeira(s) ocupada(s) · ${ags.length} agente(s) na frota · toque numa cadeira para ver a ficha</small></div>`;
 
-  return `${faixa}<div class="organo">
+  const graves = alertas.filter((x) => grau(x) === 'ruim').length;
+  return { faixa, graves, total: alertas.length, organo: `<div class="organo">
     ${cadeira('Dono', 'dono da empresa', 'topo')}
     <ul><li>${cadeira('J.A.R.V.I.S.', 'CEO · responde ao dono', 'topo',
       decis.length ? `<div class="ficha">${decisoes(decis)}</div>` : '',
       decis.length ? `<em class="selo espera">${decis.length} decisão(ões) paradas</em>` : '')}
-      <ul>${html}</ul></li></ul></div>`;
+      <ul>${html}</ul></li></ul></div>` };
 }
 
 // v13: idade do DADO na tela, contada do momento em que o Mac publicou. Anda sozinha com o
@@ -445,24 +451,177 @@ function pintarIdade() {
   $('#idade').className = n > DADO_VELHO_MIN ? 'idade velha' : 'idade';
 }
 
+// ── v15: HUD ──────────────────────────────────────────────────────────────
+const pad = (n) => String(n).padStart(2, '0');
+function pintarRelogio() {
+  if (document.hidden || $('#painel').hidden) return;
+  const d = new Date();
+  $('#relogio').innerHTML = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}<small>BRT</small>`;
+}
+
+// Quem está RODANDO agora. O snapshot não tem esse campo: execução só é gravada no FIM.
+// O sinal vivo é o despacho que ainda não chegou a `concluído`/`falhou`; o despacho traz o
+// CARGO, e o cargo vira o agente titular pela tabela da diretoria. "Recente" = execução que
+// terminou na última hora (brilho mais fraco) — um fato diferente, com cor própria.
+const FIM_DESPACHO = new Set(['concluído', 'concluido', 'falhou', 'cancelado', 'recusado']);
+function atividade(e) {
+  const titular = Object.fromEntries((e.diretoria || []).map((c) => [c.id, c.agente]));
+  const rodando = new Set();
+  for (const d of estado.despachos || []) {
+    if (FIM_DESPACHO.has(d.estado)) continue;
+    const a = d.agente || titular[d.cargo];
+    if (a) rodando.add(a);
+  }
+  const recente = new Set();
+  const agora = Date.now();
+  for (const x of estado.execucoes || []) {
+    const t = Date.parse(x.quando);   // hora local do Mac, sem fuso: o iPhone está no mesmo
+    if (x.agente && t && agora - t < 3600e3) recente.add(x.agente);
+  }
+  const mudos = new Set((e.diretoria || []).filter((c) => c.mudo === true).map((c) => c.agente));
+  return { rodando, recente, mudos };
+}
+
+// Semana da frota = soma dos minutos MEDIDOS de cada cargo (só moeda tempo; as outras moedas
+// não somam com minuto). As listas de semanas vêm alinhadas por `inicio`.
+function semanaDaFrota(e) {
+  const por = new Map();
+  for (const c of e.diretoria || []) for (const s of c.semanas || []) {
+    por.set(s.inicio, (por.get(s.inicio) || 0) + (s.minutos || 0));
+  }
+  return [...por.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([inicio, minutos]) => ({ inicio, minutos }));
+}
+
+function heroi(e) {
+  const ss = semanaDaFrota(e);
+  if (!ss.length) return '<p class="vazio">SEM LEITURA das semanas medidas</p>';
+  const atual = ss[ss.length - 1].minutos;
+  const ant = ss.length > 1 ? ss[ss.length - 2].minutos : null;
+  // A semana de agora está PELA METADE: comparar com a anterior inteira pintaria uma queda
+  // que não existe (parcial enviesa). Só vira ▲/▼ quando a parcial já passou a inteira.
+  const dia = Math.min(7, Math.floor((Date.now() - Date.parse(ss[ss.length - 1].inicio + 'T00:00:00')) / 864e5) + 1);
+  const dif = ant == null ? null : atual - ant;
+  const W = 340, H = 46, teto = Math.max(...ss.map((s) => s.minutos), 1);
+  const pts = ss.map((s, i) => [ss.length > 1 ? (i / (ss.length - 1)) * W : W / 2, H - 4 - (s.minutos / teto) * (H - 10)]);
+  const linha = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join('');
+  const barras = ss.map((s, i) => {
+    const h = Math.max(1, (s.minutos / teto) * (H - 10));
+    const x = pts[i][0] - 3;
+    return `<rect x="${Math.min(Math.max(x, 0), W - 6).toFixed(1)}" y="${(H - h).toFixed(1)}" width="6" height="${h.toFixed(1)}" fill="rgba(124,107,255,.28)"/>`;
+  }).join('');
+  return `<div class="heroi"><span class="num">${atual.toLocaleString('pt-BR')}<small>min</small></span>
+      <span class="lado"><span>semana desde ${ddmm(ss[ss.length - 1].inicio)}${dia < 7 ? ` · parcial ${dia}/7` : ''}</span>
+      ${dif == null ? '' : dia < 7 && dif < 0 ? `<span>semana anterior inteira: ${ant} min</span>`
+        : `<span class="delta ${dif >= 0 ? 'sobe' : 'desce'}">${dif >= 0 ? '▲' : '▼'} ${Math.abs(dif)} min vs semana anterior (${ant})</span>`}
+      <span>≈ ${(atual / 60).toFixed(1)} h de trabalho poupado</span></span></div>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${barras}
+      <path d="${linha}" fill="none" stroke="#B3A8FF" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+      ${pts.map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.2" fill="#FFF5E4"/>`).join('')}</svg>
+    <div class="eixo">${ss.map((s) => `<span>${ddmm(s.inicio)}</span>`).join('')}</div>`;
+}
+
+function fita(e, act, acesos, pendentes) {
+  const decis = (e.mesa?.decisoes || []).length;
+  const itens = [
+    ...(e.sinais || []).map((s) => `<span class="${s.grau === 'grave' ? 'ruim' : s.grau === 'aviso' ? 'espera' : ''}">● ${esc(s.curto || s.texto)}</span>`),
+    `<span class="viva">RODANDO ${act.rodando.size}</span>`,
+    `<span>SESSÕES ${(estado.sessoes || []).length}</span>`,
+    `<span>AGENTES ${(estado.capacidades || []).length}</span>`,
+    `<span class="${acesos ? 'ruim' : 'bom'}">ALARMES ${acesos}</span>`,
+    `<span class="${pendentes ? 'espera' : ''}">FILA ${pendentes}</span>`,
+    `<span class="${decis ? 'espera' : ''}">MESA ${decis}</span>`,
+    e.corpo?.pico_c != null && `<span>CPU ${esc(e.corpo.pico_c)}°C · MEM LIVRE ${esc(e.corpo.mem_livre_pct)}%</span>`,
+    e.resumo?.texto && `<span class="${e.resumo.nivel === 'grave' ? 'ruim' : ''}">CASA: ${esc(e.resumo.texto)}</span>`,
+  ].filter(Boolean).join('');
+  // conteúdo duplicado: a animação anda 50% e emenda sem pulo
+  return itens + itens;
+}
+
+function producaoTabela(e, act) {
+  const dir = e.diretoria || [];
+  if (!dir.length) return '<p class="vazio">SEM LEITURA da diretoria</p>';
+  const linhas = dir.map((c) => {
+    const ss = c.semanas || [];
+    const min = ss.length ? ss[ss.length - 1].minutos : null;
+    const vago = !c.agente || c.agente === '-';
+    const st = vago ? ['ruim', 'VAGA'] : act.rodando.has(c.agente) ? ['viva', 'RODA']
+      : c.mudo === true ? ['ruim', 'MUDO'] : c.mudo === false ? ['bom', 'OK'] : ['', '—'];
+    const atrasada = c.tol_h && c.idade_h != null && c.idade_h > c.tol_h;
+    return `<tr><td>${esc(cargo(c.nome).replace(/^Diretor(a)? (de |da |do )?/, ''))}</td>
+      <td class="n ${atrasada ? 'ruim' : ''}">${c.idade_h == null ? '—' : c.idade_h < 48 ? `${c.idade_h}h` : `${Math.round(c.idade_h / 24)}d`}</td>
+      <td class="n">${c.rodadas ?? 0}</td><td class="n">${min == null ? '—' : min}</td>
+      <td class="${st[0]}">${st[1]}</td></tr>`;
+  }).join('');
+  return `<table class="fita-t"><thead><tr><th>cargo</th><th class="n">últ</th><th class="n">rod</th><th class="n">min</th><th>est</th></tr></thead>
+    <tbody>${linhas}</tbody></table>`;
+}
+
+function execucoesTabela() {
+  const xs = (estado.execucoes || []).slice().sort((a, b) => String(b.quando).localeCompare(String(a.quando))).slice(0, 10);
+  if (!xs.length) return '<p class="vazio">nenhuma execução registrada</p>';
+  return `<table class="fita-t"><thead><tr><th>agente</th><th>quando</th><th class="n">dur</th><th>rc</th></tr></thead><tbody>${
+    xs.map((x) => {
+      const q = String(x.quando || '');
+      const ok = x.rc === 0 && !x.timeout;
+      return `<tr><td>${esc(legivel(x.agente || x.cargo || '?'))}</td>
+        <td>${esc(q.slice(8, 10))}/${esc(q.slice(5, 7))} ${esc(q.slice(11, 16))}</td>
+        <td class="n">${x.dur_s == null ? '—' : x.dur_s < 120 ? `${x.dur_s}s` : `${Math.round(x.dur_s / 60)}m`}</td>
+        <td class="${ok ? 'bom' : 'ruim'}">${x.timeout ? 'TEMPO' : esc(x.rc)}</td></tr>`;
+    }).join('')}</tbody></table>`;
+}
+
+// Painel recolhido fica recolhido: o estado mora no aparelho (só nomes de painel, nada do dono).
+const RECOLHIDOS = 'escritorio.recolhidos';
+function montarRecolher() {
+  const fechados = new Set(lido(RECOLHIDOS, []));
+  for (const p of document.querySelectorAll('#painel .painel[data-painel]')) {
+    const id = p.dataset.painel;
+    const b = document.createElement('button');
+    b.type = 'button';
+    const marcar = () => {
+      const f = p.classList.contains('fechado');
+      b.textContent = f ? '+' : '−';
+      b.setAttribute('aria-label', f ? 'abrir painel' : 'recolher painel');
+      b.setAttribute('aria-expanded', String(!f));
+    };
+    p.classList.toggle('fechado', fechados.has(id));
+    marcar();
+    b.addEventListener('click', () => {
+      p.classList.toggle('fechado');
+      const set = new Set(lido(RECOLHIDOS, []));
+      p.classList.contains('fechado') ? set.add(id) : set.delete(id);
+      guardar(RECOLHIDOS, [...set]);
+      marcar();
+      if (id === 'nucleo') p.classList.contains('fechado') ? nucleo.parar() : nucleo.retomar();
+    });
+    p.querySelector('header').appendChild(b);
+  }
+}
+
 function pintar() {
   const e = estado.escritorio || {};
   const pendentes = (estado.acoes || []).filter((a) => a.estado === 'simulada');
   const acesos = (e.alarmes && e.alarmes.acesos) || [];
+  const act = atividade(e);
 
   pintarIdade();
+  pintarRelogio();
+  $('#fita').innerHTML = fita(e, act, acesos.length, pendentes.length);
+  $('#heroi').innerHTML = heroi(e);
 
+  const decis = (e.mesa?.decisoes || []).length;
   $('#resumo').innerHTML = [
-    ['sessões', (estado.sessoes || []).length],
-    ['agentes', (estado.capacidades || []).length],
-    ['alarmes', acesos.length],
-    ['na fila', pendentes.length],
-  ].map(([r, n]) => `<div class="cartao"><b>${n}</b><span>${r}</span></div>`).join('');
+    ['sessões', (estado.sessoes || []).length, ''],
+    ['agentes', (estado.capacidades || []).length, ''],
+    ['alarmes', acesos.length, acesos.length ? 'ruim' : ''],
+    ['na fila', pendentes.length, pendentes.length ? 'espera' : ''],
+  ].map(([r, n, c]) => `<div class="cartao ${c}"><b>${n}</b><span>${r}</span></div>`).join('');
 
   $('#alarmes').innerHTML = acesos.length
     ? acesos.map((a) => `<div class="alarme"><b>${esc(a.id)}</b><p>${esc(a.texto)}</p>
         <small>aceso há ${esc(a.idade_h)}h · nível ${esc(a.nivel)}</small></div>`).join('')
     : '<p class="vazio">nenhum alarme aceso</p>';
+  $('[data-painel="alarmes"] .sub').textContent = `${acesos.length} aceso(s)`;
 
   $('#fila').innerHTML = pendentes.length
     ? pendentes.map((a) => `<div class="acao" data-id="${esc(a.id)}">
@@ -477,12 +636,29 @@ function pintar() {
         </div></div>`).join('')
     : '<p class="vazio">nada esperando decisão</p>';
 
-  $('#organo').innerHTML = organograma(e);
+  $('#producao').innerHTML = producaoTabela(e, act);
+  $('#execucoes').innerHTML = execucoesTabela();
+
+  const o = organograma(e);
+  $('#faixa').innerHTML = o.faixa ?? '';
+  $('#faixa-sub').textContent = o.total ? `${o.total} item(ns)${o.graves ? ` · ${o.graves} grave(s)` : ''}` : '';
+  $('#organo').innerHTML = o.organo ?? o;
+
+  const nomes = (e.agentes || []).map((a) => a.nome);
+  const frota = nomes.length ? nomes : (estado.capacidades || []).map((c) => c.nome);
+  nucleo.atualizar(frota.map((n) => ({
+    nome: legivel(n),
+    estado: act.rodando.has(n) ? 'rodando' : act.mudos.has(n) ? 'mudo' : act.recente.has(n) ? 'recente' : 'parado',
+  })), decis);
+  $('#nucleo-sub').textContent = `${frota.length} fios · ${act.rodando.size} rodando · ${act.recente.size} na última hora`;
 }
 
+// v15: cada tela tem o seu aviso (o do painel fica preso no rodapé, à vista durante a rolagem).
 function aviso(txt, tipo = '') {
-  $('#aviso').textContent = txt;
-  $('#aviso').className = 'aviso ' + tipo;
+  const el = $('#painel').hidden ? $('#aviso-trava') : $('#aviso');
+  if (!txt) for (const x of ['#aviso', '#aviso-trava']) { $(x).textContent = ''; $(x).className = 'aviso'; }
+  el.textContent = txt;
+  el.className = 'aviso ' + tipo;
 }
 
 // ── amarração ─────────────────────────────────────────────────────────────
@@ -506,8 +682,9 @@ addEventListener('DOMContentLoaded', () => {
       await abrir(campo.value);
       campo.value = '';
       $('#medida').hidden = true;
-      pintar();
       mostrar('painel');
+      pintar();
+      nucleo.retomar();
       aviso('');
     } catch (err) {
       campo.value = '';
@@ -569,6 +746,9 @@ addEventListener('DOMContentLoaded', () => {
     }
   });
   setInterval(pintarIdade, 30000);
+  setInterval(pintarRelogio, 1000);
+  montarRecolher();
+  nucleo.montar($('#nucleo'), () => !$('#painel').hidden && !$('[data-painel="nucleo"]').classList.contains('fechado'));
 
   $('#recarregar').addEventListener('click', async () => {
     if (!chaves) return trancar();

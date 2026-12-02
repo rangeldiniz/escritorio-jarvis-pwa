@@ -10,145 +10,208 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Escritório</title>
 <style>
-  /* LAYOUT do template FlowForge (grade, vidro, rótulo mono, título em duas vozes);
-     CORES só do manual de marca (design-system/tokens.css) — o laranja virou o violeta --tech.
-     Fonte do SISTEMA de propósito: esta casca é pública e tem de abrir sem rede,
-     então nada de fonte externa (a SF do iPhone é parente próxima da Inter do template). */
+  /* v15 (02/12): LAYOUT de HUD de terminal (painel de borda fina, cabeçalho ◆ em caixa alta
+     mono, fita correndo, número-herói, núcleo de partículas) em COLUNA ÚNICA de 375 px.
+     CORES só do manual de marca (design-system/tokens.css) — nenhum tom
+     novo; transparência pode, matiz inventado não. Fonte do SISTEMA de propósito: esta
+     casca é pública e tem de abrir sem rede, então nada de fonte externa. */
   :root{
-    --bg:#1E1E1E; --fg:#FFF5E4; --cream:#FFF5E4; --white:#FFFFFF;
-    --muted:#9A948A; --blue:#0056B3; --grey:#404040; --grey2:#D6D6D6;
+    --bg:#1E1E1E; --fg:#FFF5E4; --white:#FFFFFF; --muted:#9A948A;
+    --grey:#404040; --grey2:#D6D6D6; --surface-2:#2A2A2A;
     --tech:#7C6BFF; --tech-soft:#B3A8FF;
     --good:#6AA66A; --bad:#CB8785; --warn:#7E9BBA;
-    --vidro:rgba(30,30,30,.72); --linha:rgba(255,255,255,.07);
+    --linha:rgba(214,214,214,.12); --linha-forte:rgba(214,214,214,.22);
     --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,monospace;
   }
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--grey2);
-       font:16px/1.5 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif;-webkit-font-smoothing:antialiased;
-       padding:max(16px,env(safe-area-inset-top)) 16px max(20px,env(safe-area-inset-bottom))}
-  body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;background-size:28px 28px;
-    background-image:linear-gradient(to right,rgba(255,255,255,.025) 1px,transparent 1px),
-                     linear-gradient(to bottom,rgba(255,255,255,.025) 1px,transparent 1px);
-    -webkit-mask-image:radial-gradient(circle at 50% 10%,black 25%,transparent 75%);
-            mask-image:radial-gradient(circle at 50% 10%,black 25%,transparent 75%)}
-  body::after{content:"";position:fixed;top:-60px;left:-40px;width:300px;height:300px;border-radius:50%;
-    background:rgba(124,107,255,.08);filter:blur(90px);pointer-events:none;z-index:-1}
-  @keyframes pulsa{50%{opacity:.35}}
-  h1{margin:0;font-weight:500;letter-spacing:-.04em;line-height:.95;font-size:44px;color:var(--white)}
-  h1 .b{display:block;color:var(--grey)}
-  h2{display:flex;align-items:center;gap:9px;font:500 11px/1.4 var(--mono);text-transform:uppercase;
-     letter-spacing:.16em;color:var(--muted);margin:30px 0 12px}
-  h2::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--tech)}
+  html{background:var(--bg)}
+  body{margin:0;background:var(--bg);color:var(--grey2);overflow-x:hidden;
+       font:14px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;-webkit-font-smoothing:antialiased;
+       padding:max(10px,env(safe-area-inset-top)) 10px max(20px,env(safe-area-inset-bottom))}
+  /* trama de scanline bem baixa: dá a textura de monitor sem pesar na leitura */
+  body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;
+    background:repeating-linear-gradient(to bottom,rgba(255,245,228,.018) 0 1px,transparent 1px 3px)}
+  @keyframes pulsa{50%{opacity:.3}}
+  @keyframes fita{from{transform:translateX(0)}to{transform:translateX(-50%)}}
   p{margin:6px 0}
-  .nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-  .marca{display:flex;align-items:center;gap:10px;margin-right:auto}
-  .marca i{width:26px;height:26px;display:grid;place-items:center;border-radius:6px;background:var(--cream);
-    color:var(--bg);font:500 12px/1 var(--mono);font-style:normal}
-  .marca span{font-size:16px;font-weight:500;color:var(--cream)}
-  .rotulo{margin:34px 0 14px;font:11px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.16em;color:var(--muted)}
-  .idade{display:inline-flex;align-items:center;gap:7px;padding:4px 11px;border-radius:999px;
-    border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.05);font:12px/1.4 var(--mono);color:var(--grey2)}
+  .mono{font-family:var(--mono)}
+
+  /* ── topo ─────────────────────────────────────────────────────────── */
+  .topo{position:sticky;top:0;z-index:5;margin:0 -10px;padding:8px 10px 0;
+    background:rgba(30,30,30,.94);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+  .linha1{display:flex;align-items:center;gap:8px}
+  .marca{display:flex;align-items:center;gap:8px;min-width:0;margin-right:auto}
+  .marca i{flex:none;width:24px;height:24px;display:grid;place-items:center;border:1px solid var(--tech);
+    color:var(--tech-soft);font:600 11px/1 var(--mono);font-style:normal}
+  .marca b{font:600 12px/1.2 var(--mono);letter-spacing:.08em;color:var(--fg);white-space:nowrap}
+  .marca b span{color:var(--muted);font-weight:400}
+  .relogio{font:500 15px/1 var(--mono);color:var(--white);letter-spacing:.04em;font-variant-numeric:tabular-nums}
+  .relogio small{font-size:9px;color:var(--muted);margin-left:3px}
+  .linha2{display:flex;align-items:center;gap:6px;margin-top:7px}
+  .idade{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1px solid var(--linha-forte);
+    font:11px/1.4 var(--mono);color:var(--grey2);margin-right:auto;white-space:nowrap}
   .idade::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--good);animation:pulsa 2s ease-in-out infinite}
-  .idade.velha{color:var(--bad);border-color:rgba(203,135,133,.30)}   /* foto velha aparece, não fica calada */
+  .idade.velha{color:var(--bad);border-color:rgba(203,135,133,.45)}   /* foto velha aparece, não fica calada */
   .idade.velha::before{background:var(--bad)}
-  .barra{display:flex;gap:8px}
-  button{font-family:inherit;font-size:14px;font-weight:500;line-height:1.3;padding:9px 14px;border-radius:8px;
-         border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.05);color:var(--grey2);cursor:pointer}
+  .fita{margin:8px -10px 0;border-top:1px solid var(--linha);border-bottom:1px solid var(--linha);
+    overflow:hidden;white-space:nowrap;font:10.5px/22px var(--mono);letter-spacing:.06em;color:var(--muted)}
+  .fita>div{display:inline-block;padding-left:0;animation:fita 40s linear infinite}
+  .fita span{margin:0 10px}
+  .fita .ruim{color:var(--bad)} .fita .espera{color:var(--warn)} .fita .bom{color:var(--good)} .fita .viva{color:var(--tech-soft)}
+  .fita .tag{color:var(--bg);background:var(--bad);padding:1px 5px;margin-left:0}
+
+  /* ── botões ───────────────────────────────────────────────────────── */
+  button{font:500 12px/1.3 var(--mono);letter-spacing:.04em;padding:8px 11px;border-radius:2px;
+         border:1px solid var(--linha-forte);background:rgba(214,214,214,.04);color:var(--grey2);cursor:pointer}
   button:active{transform:translateY(1px)}
   button:disabled{opacity:.4}
+  .linha2 button{padding:4px 8px;font-size:10.5px;text-transform:uppercase}
   button[type=submit],.sim{background:var(--tech);border-color:var(--tech);color:var(--white)}
-  .nao{color:var(--bad);border-color:rgba(203,135,133,.35);background:rgba(203,135,133,.06)}
-  #resumo{display:grid;grid-template-columns:repeat(4,1fr);margin-top:26px;border:1px solid var(--linha);
-    border-radius:12px;background:var(--vidro);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);overflow:hidden}
-  .cartao{padding:13px 12px;border-right:1px solid var(--linha);display:flex;flex-direction:column;gap:6px}
-  .cartao:last-child{border-right:0}
-  .cartao b{font-size:26px;font-weight:500;letter-spacing:-.04em;line-height:1;color:var(--white)}
-  .cartao span{font:10px/1.2 var(--mono);text-transform:uppercase;letter-spacing:.1em;color:var(--muted);order:-1}
-  .acao,.alarme{position:relative;background:var(--vidro);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);
-    border:1px solid var(--linha);border-radius:12px;padding:15px;margin-bottom:12px}
+  .nao{color:var(--bad);border-color:rgba(203,135,133,.45);background:rgba(203,135,133,.06)}
+
+  /* ── painel HUD: borda de 1px, cabeçalho ◆ em caixa alta, recolhível ─ */
+  .painel{border:1px solid var(--linha-forte);background:rgba(42,42,42,.35);margin-top:10px}
+  .painel>header{display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--linha);white-space:nowrap;
+    font:600 10.5px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--fg)}
+  .painel>header::before{content:"◆";color:var(--tech);font-size:9px}
+  .painel>header .sub{font-weight:400;color:var(--muted);letter-spacing:.06em;margin-right:auto;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .painel>header button{padding:0 7px;font-size:13px;line-height:18px;border-color:var(--linha)}
+  .painel>.corpo{padding:9px}
+  .painel.fechado>.corpo{display:none}
+  .painel.fechado>header{border-bottom:0}
+
+  /* herói: o número grande da semana */
+  .heroi{display:flex;align-items:flex-end;gap:12px}
+  .heroi .num{font:600 54px/0.9 var(--mono);letter-spacing:-.04em;color:var(--white);font-variant-numeric:tabular-nums}
+  .heroi .num small{font-size:14px;letter-spacing:0;color:var(--muted);margin-left:4px}
+  .heroi .lado{display:flex;flex-direction:column;gap:3px;font:11px/1.35 var(--mono);color:var(--muted);padding-bottom:2px}
+  .heroi .delta.sobe{color:var(--good)} .heroi .delta.desce{color:var(--bad)}
+  .heroi svg{display:block;width:100%;height:46px;margin-top:10px}
+  .eixo{display:flex;justify-content:space-between;font:9.5px/1.3 var(--mono);color:var(--muted);margin-top:3px}
+
+  /* fila de KPIs em caixinhas */
+  #resumo{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+  .cartao{border:1px solid var(--linha-forte);padding:7px 7px 6px;display:flex;flex-direction:column;gap:4px;min-width:0}
+  .cartao b{font:600 22px/1 var(--mono);color:var(--white);font-variant-numeric:tabular-nums}
+  .cartao span{font:9.5px/1.2 var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);order:-1}
+  .cartao.ruim{border-color:rgba(203,135,133,.5)} .cartao.ruim b{color:var(--bad)}
+  .cartao.espera{border-color:rgba(126,155,186,.5)} .cartao.espera b{color:var(--warn)}
+
+  /* núcleo */
+  #nucleo{display:block;width:100%;height:340px}
+  .legenda{display:flex;flex-wrap:wrap;gap:4px 12px;font:10px/1.4 var(--mono);color:var(--muted);margin-top:6px}
+  .legenda i{display:inline-block;width:14px;height:0;border-top:1px solid;vertical-align:middle;margin-right:5px}
+
+  /* tabelas densas ("time & sales") */
+  table.fita-t{width:100%;border-collapse:collapse;font:11px/1.3 var(--mono);font-variant-numeric:tabular-nums}
+  .fita-t th{font-weight:400;text-align:left;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-size:9.5px;
+    padding:0 4px 5px;border-bottom:1px solid var(--linha)}
+  .fita-t td{padding:5px 4px;border-bottom:1px solid rgba(214,214,214,.06);color:var(--grey2);white-space:nowrap}
+  .fita-t td:first-child{white-space:normal;color:var(--fg)}
+  .fita-t .n{text-align:right}
+  .fita-t .bom{color:var(--good)} .fita-t .ruim{color:var(--bad)} .fita-t .espera{color:var(--warn)} .fita-t .viva{color:var(--tech-soft)}
+  .fita-t tr:last-child td{border-bottom:0}
+
+  /* ações e alarmes */
+  .acao,.alarme{position:relative;border:1px solid var(--linha);padding:10px;margin-bottom:8px;background:rgba(30,30,30,.5)}
+  .acao:last-child,.alarme:last-child{margin-bottom:0}
   .acao b,.alarme b{color:var(--white);font-weight:500}
-  .acao p,.alarme p{color:var(--grey2);font-size:14px;overflow-wrap:anywhere}
-  .acao dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:12px 0 8px;font-size:13px}
-  .acao dt{font:11px/1.6 var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
-  .acao dd{margin:0;color:var(--cream)}
-  .acao small,.alarme small{font:11.5px/1.5 var(--mono);color:var(--muted)}
-  .botoes{display:flex;gap:9px;margin-top:14px}
+  .acao p,.alarme p{color:var(--grey2);font-size:13px;overflow-wrap:anywhere}
+  .acao dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:10px 0 6px;font-size:12.5px}
+  .acao dt{font:10px/1.6 var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+  .acao dd{margin:0;color:var(--fg);overflow-wrap:anywhere}
+  .acao small,.alarme small{font:10.5px/1.5 var(--mono);color:var(--muted)}
+  .botoes{display:flex;gap:8px;margin-top:10px}
   .botoes button{flex:1}
   .acao.enviada,.decisao.enviada{opacity:.45}
   /* v13: decidir na cadeira do J.A.R.V.I.S. — as opções já vêm com "A)", a lista não numera de novo */
-  .decisao{padding:12px 0;border-bottom:1px solid var(--linha);font-size:13.5px}
+  .decisao{padding:10px 0;border-bottom:1px solid var(--linha);font-size:13px}
   .decisao:last-child{border-bottom:0}
   .decisao b{display:block;color:var(--white);font-weight:500;overflow-wrap:anywhere}
-  .decisao small{font:11px/1.5 var(--mono);color:var(--bad)}
+  .decisao small{font:10.5px/1.5 var(--mono);color:var(--bad)}
   .decisao ol{list-style:none;margin:8px 0 0;padding:0}
-  .decisao li{margin:6px 0;color:var(--cream);overflow-wrap:anywhere}
+  .decisao li{margin:6px 0;color:var(--fg);overflow-wrap:anywhere}
   .decisao .reco{margin:8px 0 0;color:var(--muted);overflow-wrap:anywhere}
   .decisao .botoes{flex-wrap:wrap}
   .alarme{border-left:2px solid var(--bad)}
-  .vazio{color:var(--muted);font-size:14px}
-  .aviso{min-height:20px;font:13px/1.5 var(--mono);margin-top:12px;color:var(--muted)}
+  .vazio{color:var(--muted);font:12px/1.5 var(--mono);margin:2px 0}
+  .aviso{min-height:18px;font:12px/1.5 var(--mono);margin:10px 0 0;color:var(--muted);overflow-wrap:anywhere}
+  .aviso:empty{display:none}
   .aviso.bom{color:var(--good)} .aviso.ruim{color:var(--bad)}
-  form{max-width:420px}
-  label{display:block;font:11px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin:16px 0 6px}
-  input{width:100%;font:inherit;padding:12px;border-radius:8px;
-        border:1px solid rgba(255,255,255,.14);background:rgba(30,30,30,.6);color:var(--fg)}
-  input:focus{outline:none;box-shadow:0 0 0 3px rgba(124,107,255,.35)}
-  form button{margin-top:18px;width:100%}
-  .nota{font-size:13px;color:var(--muted);border-left:2px solid var(--tech);padding-left:11px;margin:18px 0}
-  /* organograma: cada <ul> é "responde a" o item de cima; a linha à esquerda é a corrente de comando */
-  .organo ul{list-style:none;margin:0;padding-left:16px;border-left:1px solid var(--linha);margin-left:13px}
-  .organo li{position:relative;padding-top:8px}
-  .organo li::before{content:"";position:absolute;left:-16px;top:27px;width:13px;border-top:1px solid var(--linha)}
-  .cadeira{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;
-    background:var(--vidro);border:1px solid var(--linha)}
-  .cadeira i{font-style:normal;font-size:17px;line-height:1}
+  #painel .aviso{position:sticky;bottom:max(8px,env(safe-area-inset-bottom));z-index:4;border:1px solid var(--linha-forte);
+    background:var(--bg);padding:6px 9px}
+
+  /* faixa de alertas */
+  .faixa{font-size:13px}
+  .faixa p{margin:0 0 6px;padding-left:9px;border-left:2px solid var(--linha-forte);overflow-wrap:anywhere}
+  .faixa p.ruim{border-left-color:var(--bad)} .faixa p.espera{border-left-color:var(--warn)}
+  .faixa b{color:var(--white);font-weight:500}
+  .faixa b.ruim{color:var(--bad)} .faixa b.espera{color:var(--warn)}
+  .faixa .ok{color:var(--good);border-left-color:var(--good)}
+  .faixa small{display:block;margin-top:8px;font:10.5px/1.5 var(--mono);color:var(--muted)}
+
+  /* ── trava e configuração ─────────────────────────────────────────── */
+  .tela{max-width:420px;margin:0 auto}
+  .tela .painel>.corpo{padding:12px}
+  h1{margin:26px 0 4px;font:600 30px/1.05 var(--mono);letter-spacing:.02em;color:var(--white)}
+  h1 span{display:block;font-size:13px;font-weight:400;letter-spacing:.16em;color:var(--muted);margin-top:8px}
+  label{display:block;font:10.5px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin:14px 0 6px}
+  input{width:100%;font:15px/1.3 var(--mono);padding:11px;border-radius:2px;
+        border:1px solid var(--linha-forte);background:rgba(42,42,42,.6);color:var(--fg)}
+  input:focus{outline:none;border-color:var(--tech);box-shadow:0 0 0 2px rgba(124,107,255,.3)}
+  form button{margin-top:16px;width:100%;padding:11px;text-transform:uppercase;letter-spacing:.12em}
+  .nota{font-size:12.5px;color:var(--muted);border-left:2px solid var(--tech);padding-left:10px;margin:14px 0}
+  #reconfigurar{width:100%}
+
+  /* ── organograma: cada <ul> é "responde a" o item de cima; a linha é a corrente de comando ── */
+  .organo ul{list-style:none;margin:0;padding-left:14px;border-left:1px solid var(--linha);margin-left:11px}
+  .organo li{position:relative;padding-top:6px}
+  .organo li::before{content:"";position:absolute;left:-14px;top:24px;width:11px;border-top:1px solid var(--linha)}
+  .cadeira{display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid var(--linha);background:rgba(30,30,30,.55)}
+  .cadeira i{font-style:normal;font-size:14px;line-height:1}
   .cadeira span{display:flex;flex-direction:column;min-width:0}
   .cadeira{flex-wrap:wrap}
   .cadeira .txt{flex:1 1 0}
-  .cadeira .selos{order:3;flex:0 0 100%;flex-direction:row;flex-wrap:wrap;gap:6px;padding-left:27px}
-  .cadeira b{color:var(--white);font-weight:500;font-size:14px;overflow-wrap:anywhere}
-  .cadeira small{font:11px/1.4 var(--mono);color:var(--muted);overflow-wrap:anywhere}
-  .cadeira.topo{border-color:rgba(124,107,255,.45)}
+  .cadeira .selos{order:3;flex:0 0 100%;flex-direction:row;flex-wrap:wrap;gap:5px;padding-left:22px}
+  .cadeira b{color:var(--white);font-weight:500;font-size:13px;overflow-wrap:anywhere}
+  .cadeira small{font:10.5px/1.4 var(--mono);color:var(--muted);overflow-wrap:anywhere}
+  .cadeira.topo{border-color:rgba(124,107,255,.55)}
   .cadeira.diretor{border-left:2px solid var(--tech)}
   .cadeira.diretor.ok{border-left-color:var(--good)}
   .cadeira.diretor.mudo{border-left-color:var(--bad)}
   .cadeira.vaga,.cadeira.solto{border-style:dashed}
   .organo .setor::before{display:none}
-  .nome-setor{margin:14px 0 2px;font:500 11px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.14em;color:var(--tech-soft)}
+  .nome-setor{margin:12px 0 2px;font:600 10.5px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--tech-soft)}
   /* v10: cadeira e setor abrem ao toque (<details>, sem JS); a seta padrão some e vira ▸/▾ */
   .organo summary{list-style:none;cursor:pointer}
   .organo summary::-webkit-details-marker{display:none}
   details.cadeira{display:block;padding:0}
-  details.cadeira>summary{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:9px 12px}
-  details.cadeira>summary::after{content:"▸";margin-left:auto;color:var(--muted);font-size:12px}
+  details.cadeira>summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:7px 9px}
+  details.cadeira>summary::after{content:"▸";margin-left:auto;color:var(--muted);font-size:11px}
   details.cadeira[open]>summary::after{content:"▾"}
-  details.cadeira[open]{border-color:rgba(124,107,255,.35)}
-  summary.nome-setor{display:flex;align-items:baseline;gap:8px;padding:6px 0}
+  details.cadeira[open]{border-color:rgba(124,107,255,.45)}
+  summary.nome-setor{display:flex;align-items:baseline;gap:8px;padding:5px 0}
   summary.nome-setor::before{content:"▸";color:var(--muted)}
   details[open]>summary.nome-setor::before{content:"▾"}
-  summary.nome-setor span{font-weight:400;letter-spacing:.06em;color:var(--muted);text-transform:none}
-  .ficha{margin:0;padding:2px 12px 12px;font-size:13.5px;border-top:1px solid var(--linha)}
-  .ficha dt{margin-top:10px;font:10.5px/1.5 var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
-  .ficha dd{margin:2px 0 0;color:var(--cream);overflow-wrap:anywhere}
-  .selo{font:normal 10.5px/1 var(--mono);padding:4px 7px;border-radius:999px;border:1px solid var(--linha);color:var(--muted);flex:none;white-space:nowrap}
-  .selo.ruim{color:var(--bad);border-color:rgba(203,135,133,.4)}
-  .selo.espera{color:var(--warn);border-color:rgba(126,155,186,.45)}
-  .faixa b.espera{color:var(--warn)}
-  .faixa{border:1px solid var(--linha);border-left:2px solid var(--good);border-radius:12px;padding:12px 14px;margin-bottom:14px;
-    background:var(--vidro);font-size:14px}
-  .faixa.ruim{border-left-color:var(--bad)}
-  .faixa p{margin:0 0 6px}
-  .faixa b{color:var(--white);font-weight:500}
-  .faixa b.ruim{color:var(--bad)}
-  .faixa .ok{color:var(--good)}
-  .faixa small{font:11px/1.5 var(--mono);color:var(--muted)}
+  summary.nome-setor span{font-weight:400;letter-spacing:.04em;color:var(--muted);text-transform:none}
+  .ficha{margin:0;padding:2px 9px 10px;font-size:12.5px;border-top:1px solid var(--linha)}
+  .ficha dt{margin-top:9px;font:10px/1.5 var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+  .ficha dd{margin:2px 0 0;color:var(--fg);overflow-wrap:anywhere}
+  .selo{font:normal 10px/1 var(--mono);padding:3px 6px;border:1px solid var(--linha-forte);color:var(--muted);flex:none;white-space:nowrap}
+  .selo.ruim{color:var(--bad);border-color:rgba(203,135,133,.45)}
+  .selo.espera{color:var(--warn);border-color:rgba(126,155,186,.5)}
+
+  @media (prefers-reduced-motion:reduce){
+    .fita>div,.idade::before{animation:none}
+  }
 </style>
 </head>
 <body>
 
-<section id="config" hidden>
-  <div class="nav"><div class="marca"><i>J</i><span>Escritório</span></div></div>
-  <p class="rotulo">configurar este aparelho</p>
+<section id="config" class="tela" hidden>
+  <h1>J.A.R.V.I.S.<span>// ESCRITÓRIO · CONFIGURAR</span></h1>
+  <div class="painel"><header>este aparelho<span class="sub"></span></header><div class="corpo">
   <p class="nota">Estes três dados ficam <b>só neste aparelho</b>. Nada deles vai
   parar no site: por isso esta página pode ser pública sem dizer de quem é o escritório.</p>
   <form id="form-config">
@@ -162,12 +225,12 @@
     Quem decifra é a senha, e a senha nunca é guardada.</p>
     <button type="submit">guardar neste aparelho</button>
   </form>
+  </div></div>
 </section>
 
-<section id="trava" hidden>
-  <div class="nav"><div class="marca"><i>J</i><span>Escritório</span></div></div>
-  <p class="rotulo">inteligência operacional</p>
-  <h1>Escritório<span class="b">J.A.R.V.I.S.</span></h1>
+<section id="trava" class="tela" hidden>
+  <h1>J.A.R.V.I.S.<span>// ESCRITÓRIO · INTELIGÊNCIA OPERACIONAL</span></h1>
+  <div class="painel"><header>destrancar<span class="sub">cofre local</span></header><div class="corpo">
   <form id="form-trava">
     <label for="senha">senha do escritório</label>
     <!-- autocomplete="off": com "current-password" o iOS OFERECE guardar a senha no
@@ -184,7 +247,7 @@
     <p class="nota" id="medida" hidden></p>
     <button type="submit">abrir</button>
   </form>
-  <p class="aviso" id="aviso"></p>
+  <p class="aviso" id="aviso-trava"></p>
   <p class="nota" id="dica" hidden></p>
   <p class="nota">A senha não sai daqui e não fica guardada: ela vira a chave na
   memória do aparelho e some quando o app fecha ou fica 15 min parado.</p>
@@ -192,25 +255,47 @@
   <!-- Carimbo de versão: sem ele, "qual código está rodando neste aparelho?" só
      se responde por adivinhação — e um app instalado serve arquivo velho calado. -->
   <p class="nota" id="versao"></p>
+  </div></div>
 </section>
 
 <section id="painel" hidden>
-  <header class="nav">
-    <div class="marca"><i>J</i><span>Escritório</span></div>
-    <span class="barra">
+  <div class="topo">
+    <div class="linha1">
+      <div class="marca"><i>J</i><b>J.A.R.V.I.S. <span>//</span> ESCRITÓRIO</b></div>
+      <span class="relogio" id="relogio">--:--:--</span>
+    </div>
+    <div class="linha2">
+      <span class="idade" id="idade"></span>
       <button id="recarregar">atualizar</button>
       <button id="trancar">trancar</button>
-    </span>
-  </header>
-  <p class="rotulo"><span class="idade" id="idade"></span></p>
-  <h1>Escritório<span class="b">J.A.R.V.I.S.</span></h1>
+    </div>
+    <div class="fita" aria-hidden="true"><div id="fita"></div></div>
+  </div>
+
+  <div class="painel" data-painel="heroi"><header>minutos medidos<span class="sub">semana · régua da frota</span></header>
+    <div class="corpo" id="heroi"></div></div>
   <div id="resumo"></div>
-  <h2>esperando decisão</h2>
-  <div id="fila"></div>
-  <h2>alarmes acesos</h2>
-  <div id="alarmes"></div>
-  <h2>organograma — quem responde a quem</h2>
-  <div id="organo"></div>
+
+  <div class="painel" data-painel="nucleo"><header>núcleo<span class="sub" id="nucleo-sub">J.A.R.V.I.S. + frota</span></header>
+    <div class="corpo"><canvas id="nucleo" aria-label="núcleo: o anel é o J.A.R.V.I.S.; cada fio, um agente da frota"></canvas>
+      <div class="legenda"><span><i style="color:var(--tech-soft)"></i>rodando agora</span>
+        <span><i style="color:var(--warn)"></i>rodou na última hora</span>
+        <span><i style="color:var(--bad)"></i>diretor mudo</span>
+        <span><i style="color:var(--grey)"></i>parado</span></div></div></div>
+
+  <div class="painel" data-painel="faixa"><header>alertas<span class="sub" id="faixa-sub"></span></header>
+    <div class="corpo" id="faixa"></div></div>
+  <div class="painel" data-painel="fila"><header>esperando decisão<span class="sub">aprovar · rejeitar</span></header>
+    <div class="corpo" id="fila"></div></div>
+  <div class="painel" data-painel="alarmes"><header>alarmes acesos<span class="sub"></span></header>
+    <div class="corpo" id="alarmes"></div></div>
+  <div class="painel" data-painel="producao"><header>produção por cargo<span class="sub">última rodada · min/semana</span></header>
+    <div class="corpo" id="producao"></div></div>
+  <div class="painel" data-painel="execucoes"><header>fita de execuções<span class="sub">últimas rodadas da frota</span></header>
+    <div class="corpo" id="execucoes"></div></div>
+  <div class="painel" data-painel="organo"><header>organograma<span class="sub">quem responde a quem</span></header>
+    <div class="corpo" id="organo"></div></div>
+  <p class="aviso" id="aviso"></p>
 </section>
 
 <script type="module" src="app.js"></script>
