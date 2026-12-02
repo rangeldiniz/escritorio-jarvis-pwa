@@ -185,6 +185,8 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 .cartoes { display: flex; flex-direction: column; gap: 12px; }
 .cartao {
   position: relative; padding: 18px 18px 16px; overflow: hidden; touch-action: pan-y;
+  /* v20: arrastar não pode virar seleção de texto (o dedo selecionava e o cartão não andava) */
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   transition: transform var(--t), box-shadow var(--t), opacity 240ms ease;
 }
 .cartao.arrastando { transition: none; }

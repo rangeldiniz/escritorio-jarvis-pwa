@@ -8,7 +8,7 @@
 // O `activate` apaga todo cache com nome diferente — é isso que faz o app já
 // instalado no iPhone largar a versão velha. Sem subir, ele serve o arquivo
 // antigo para sempre e a correção nunca chega no aparelho.
-const CASCA = 'escritorio-casca-v19';
+const CASCA = 'escritorio-casca-v20';
 // v16: estilo e fontes locais entram na casca — sem elas o app offline abriria sem a letra certa.
 const ARQUIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'cofre.js', 'nucleo.js', 'manifest.webmanifest',
                   'fontes/Geist-Variable.woff2', 'fontes/bebas-neue-400.woff2',

@@ -33,7 +33,7 @@ const lido = (k, p = null) => { try { return JSON.parse(localStorage.getItem(k))
 // ── GitHub ────────────────────────────────────────────────────────────────
 // Tem de subir JUNTO com o CASCA do sw.js. É este carimbo que aparece na tela:
 // serve pra responder "o aparelho está rodando o código novo?" com leitura, não fé.
-const VERSAO_APP = 'v19';
+const VERSAO_APP = 'v20';
 const DADO_VELHO_MIN = 60;            // decisão do dono, 02/11: dado com mais de 1h fica vermelho
 
 async function gh(caminho, opcoes = {}) {
@@ -319,11 +319,12 @@ function esperando() {
   // 02/12: a conta oficial vem do servidor (pendentes_dono) — a MESMA do painel do Mac e do selo do
   // ícone. A conta local fica só de reserva para quando o bloco do servidor faltar.
   const P = estado.pendentes_dono_partes;
-  if (P && estado.pendentes_dono != null) return { pend: P.acoes || 0, decis: P.decisoes || 0, tarefas: P.tarefas || 0, total: estado.pendentes_dono };
+  if (P && estado.pendentes_dono != null) return { pend: P.acoes || 0, decis: P.decisoes || 0, tarefas: P.tarefas || 0, treino: P.treino || 0, total: estado.pendentes_dono };
   const pend = pendentes().length;
   const decis = (estado.escritorio?.mesa?.decisoes || []).length;
   const tarefas = (estado.escritorio?.mesa?.tarefas || []).filter((t) => t.depende === 'dono').length;
-  return { pend, decis, tarefas, total: pend + decis + tarefas };
+  const treino = (estado.escritorio?.fila_julgar?.parados || []).length;
+  return { pend, decis, tarefas, treino, total: pend + decis + tarefas + treino };
 }
 
 function desenharNumeros() {
@@ -341,7 +342,9 @@ function desenharNumeros() {
   const partes = [];
   if (w.decis) partes.push(plural(w.decis, 'decisão', 'decisões'));
   if (w.pend) partes.push(plural(w.pend, 'aprovação', 'aprovações'));
-  if (w.tarefas) partes.push(plural(w.tarefas, 'tarefa', 'tarefas'));
+  // v20: tarefa e rascunho de treino NÃO são aprovação — resolvem-se no chat; o rótulo diz isso.
+  const chat = (w.tarefas || 0) + (w.treino || 0);
+  if (chat) partes.push(`${chat} no chat`);
   numero('esperando', w.total, '', partes.join(' · ') || 'nada parado no senhor');
 
   const al = estado.escritorio?.alarmes?.acesos || [];
@@ -374,6 +377,25 @@ function itensPrecisa() {
     det: d.vencida_dias ? `Prazo vencido há ${d.vencida_dias} dias` : '', opcoes: d.opcoes || [],
     reco: d.recomendacao, bruto: d,
   });
+  // v20 (02/12): o que só se resolve no CHAT vem logo depois do que se aprova aqui, com um botão que
+  // diz isso — antes vinha depois dos alarmes, escondido no "mostrar mais", e parecia aprovação quebrada.
+  const fj = e.fila_julgar;
+  if (fj?.parados?.length) {
+    const velho = Math.max(...fj.parados.map((p) => p.dias || 0));
+    L.push({
+      chave: 'fila:treino', tipo: 'fila', rotulo: 'Resolver no chat',
+      titulo: `${plural(fj.parados.length, 'rascunho de treino espera', 'rascunhos de treino esperam')} o seu olhar`,
+      det: `O mais antigo está parado há ${velho} dias. Não se aprova aqui: o lançamento exige a sua ordem no chat. O que o senhor já decidiu lá sai desta fila sozinho.`,
+      bruto: fj, chat: `J.A.R.V.I.S., abre comigo a fila de julgamento do treino (${plural(fj.parados.length, 'rascunho', 'rascunhos')}).`,
+      fazer: () => irPara('mesa', 's-julgar'),
+    });
+  }
+  for (const t of (e.mesa?.tarefas || []).filter((x) => x.depende === 'dono')) L.push({
+    chave: `tarefa:${t.id}`, tipo: 'tarefa', rotulo: 'Resolver no chat',
+    titulo: `Uma tarefa do time de ${SETOR[t.dono] || legivel(t.dono)} depende do senhor`,
+    det: `Parada há ${t.dias} dias. Não se aprova aqui: o texto pode citar aluno e fica na mesa.`, bruto: t,
+    chat: `J.A.R.V.I.S., resolve comigo a tarefa ${t.id} da mesa.`, fazer: () => irPara('mesa', 's-tarefas'),
+  });
   const fc = e.feedback_clinico;
   if (fc?.parados?.length) L.push({
     chave: 'clinico', tipo: 'clinico', rotulo: 'Feedback clínico',
@@ -385,22 +407,6 @@ function itensPrecisa() {
     chave: `alarme:${a.id}`, tipo: 'alarme', rotulo: 'Alarme aceso', titulo: a.texto.split(' — ')[0],
     det: a.texto.split(' — ').slice(1).join(' — '), idade: `aceso há ${a.idade_h} h`, bruto: a,
     sim: 'Ver a prova', nao: null,
-  });
-  const fj = e.fila_julgar;
-  if (fj?.parados?.length) {
-    const velho = Math.max(...fj.parados.map((p) => p.dias || 0));
-    L.push({
-      chave: 'fila:treino', tipo: 'fila', rotulo: 'Fila de julgamento',
-      titulo: `${plural(fj.parados.length, 'rascunho de treino esperando', 'rascunhos de treino esperando')} o seu olhar`,
-      det: `O mais antigo está parado há ${velho} dias. ${fj.julgados} já foram julgados.`, bruto: fj,
-      sim: 'Abrir a fila', nao: null, fazer: () => irPara('mesa', 's-julgar'),
-    });
-  }
-  for (const t of (e.mesa?.tarefas || []).filter((x) => x.depende === 'dono')) L.push({
-    chave: `tarefa:${t.id}`, tipo: 'tarefa', rotulo: 'Tarefa da mesa',
-    titulo: `Uma tarefa do time de ${SETOR[t.dono] || legivel(t.dono)} depende do senhor`,
-    det: `Parada há ${t.dias} dias. O texto fica na mesa (pode citar aluno).`, bruto: t,
-    sim: 'Abrir na mesa', nao: null, fazer: () => irPara('mesa', 's-tarefas'),
   });
   const U = urgPorChave();
   L.forEach((x) => { const u = U.get(chaveServidor(x.chave)); if (u) { x.urgente = true; x.motivo = u.motivo; } });
@@ -436,6 +442,9 @@ function cartaoHTML(it) {
       const rec = it.reco && it.reco.trim().toUpperCase().startsWith(l);
       return `<button class="opcao${rec ? ' reco-sim' : ''}" type="button" data-opcao="${i}"${env ? ' disabled' : ''}><b>${l}</b><span>${esc(String(o).replace(/^\s*[A-Z]\)\s*/, ''))}</span>${rec ? '<small>recomendo</small>' : ''}</button>`;
     }).join('')}</div>` : '<p class="nota">Sem opções legíveis — decida no Mac.</p>';
+  } else if (it.chat) {
+    corpo += `<div class="botoes"><button class="btn primario" type="button" data-lado="chat">Resolver no chat</button>
+      <button class="btn fantasma" type="button" data-lado="ver">Ver na mesa</button></div>`;
   } else {
     corpo += `<div class="botoes"><button class="btn primario" type="button" data-lado="sim"${env ? ' disabled' : ''}>${esc(it.sim || 'Aprovar')}</button>
       ${it.nao ? `<button class="btn fantasma" type="button" data-lado="nao"${env ? ' disabled' : ''}>${esc(it.nao)}</button>` : ''}</div>`;
@@ -466,18 +475,28 @@ function desenharCartoes() {
     el.querySelectorAll('[data-opcao]').forEach((b) => b.addEventListener('click', () => pedirMesa(it.bruto, Number(b.dataset.opcao), el)));
     const h3 = $('h3', el);
     if (h3) h3.addEventListener('click', () => abrirItem(it));
-    if (!it.opcoes && !enviados.has(it.chave)) arrastavel(el, it);
+    // v20: só APROVAÇÃO arrasta. Arrastar um cartão que só navega (alarme, tarefa) parecia recusa
+    // que não funcionava — era o defeito que o senhor viu.
+    if (it.tipo === 'aprovacao' && !enviados.has(it.chave)) arrastavel(el, it);
   });
 }
 
 // O que cada lado faz, por tipo. Só aprovação e decisão GRAVAM (há canal pela ponte); o resto
 // navega ou abre a prova — nunca finge que gravou.
 function executar(it, lado, el) {
+  if (lado === 'chat') return copiarPedido(it.chat);
+  if (lado === 'ver') return it.fazer ? it.fazer() : abrirItem(it);
   if (it.tipo === 'falha') return abrirChave(it.chave);
   if (it.tipo === 'aprovacao') return confirmarAcao(it.bruto, lado === 'sim' ? 'aprovar' : 'rejeitar', el, it.chave);
   if (lado !== 'sim') return null;
   if (it.fazer) return it.fazer();
   return abrirItem(it);
+}
+
+// "Resolver no chat": copia o pedido pronto (sem nome de aluno — só o número da tarefa).
+async function copiarPedido(txt) {
+  try { await navigator.clipboard.writeText(txt); avisar(`Pedido copiado — cole numa conversa comigo: “${txt}”`, 'bom', 6500); }
+  catch { avisar(`Peça no chat: “${txt}”`, '', 9000); }
 }
 
 // arrastar para a direita = ação principal, esquerda = recusa (só quando o cartão tem recusa)
