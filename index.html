@@ -75,6 +75,9 @@
         <h1 id="saudacao">Escritório</h1>
         <span class="frescor" id="idade"><i></i><span></span></span>
       </div>
+      <!-- Modo foco (02/12): só o urgente, pela regra do servidor (estado.foco) -->
+      <button class="icone b-foco" id="b-foco" type="button" aria-pressed="false" aria-label="Modo foco: mostrar só o urgente">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.2"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/></svg></button>
       <button class="icone" id="recarregar" type="button" aria-label="Atualizar">
         <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
       <button class="icone" id="trancar" type="button" aria-label="Trancar">
@@ -83,6 +86,8 @@
 
     <!-- HOJE -->
     <div class="tela" data-tela="hoje">
+      <p class="foco-faixa vidro" id="foco-faixa" role="status" hidden></p>
+      <section class="painel vidro fora" id="p-fora" aria-labelledby="t-fora" hidden></section>
       <section class="numeros vidro">
         <div class="num num-heroi" data-k="minutos">
           <p class="rot">Minutos devolvidos</p>
@@ -109,7 +114,7 @@
         </div>
       </section>
 
-      <section class="painel vidro">
+      <section class="painel vidro" id="p-agora">
         <div class="secao-topo"><h2>Agora</h2></div>
         <ul class="lista" id="feed"></ul>
       </section>
@@ -117,8 +122,20 @@
 
     <!-- FROTA -->
     <div class="tela" data-tela="frota" hidden>
+      <section class="painel vidro" id="p-ordem"><div class="secao-topo"><h2>Dar uma ordem</h2></div>
+        <form class="ordem" id="form-ordem" autocomplete="off">
+          <select name="cargo" aria-label="Diretor que recebe a ordem" required><option value="">Escolha o diretor…</option></select>
+          <textarea name="texto" rows="3" maxlength="3000" aria-label="O que ele deve fazer"
+            placeholder="O que ele deve fazer — ex.: confira se o backup de hoje saiu e me diga a causa se não saiu"></textarea>
+          <button class="btn primario largo" type="submit">Revisar e mandar</button>
+        </form>
+        <p class="nota">Antes de sair, o senhor vê quem recebe. A ordem vai cifrada pela ponte, vira pedido já aprovado
+          pelo senhor (marcado “do iPhone”) e passa pela cerca dos irreversíveis no Mac.</p>
+        <ul class="lista" id="ordens-enviadas"></ul></section>
       <section class="painel vidro"><div class="secao-topo"><h2>Diretoria</h2><span class="chip" id="c-diretoria"></span></div>
         <div id="diretoria"></div></section>
+      <section class="painel vidro" id="p-placar"><div class="secao-topo"><h2>Placar dos agentes</h2><span class="chip" id="c-placar"></span></div>
+        <div id="placar"></div></section>
       <section class="painel vidro"><div class="secao-topo"><h2>Quem responde a quem</h2><span class="chip" id="c-organo"></span></div>
         <div id="organo"></div></section>
       <section class="painel vidro"><div class="secao-topo"><h2>Rodadas</h2><span class="chip" id="c-rodadas"></span></div>

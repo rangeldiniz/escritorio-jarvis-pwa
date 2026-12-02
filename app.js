@@ -33,7 +33,7 @@ const lido = (k, p = null) => { try { return JSON.parse(localStorage.getItem(k))
 // ── GitHub ────────────────────────────────────────────────────────────────
 // Tem de subir JUNTO com o CASCA do sw.js. É este carimbo que aparece na tela:
 // serve pra responder "o aparelho está rodando o código novo?" com leitura, não fé.
-const VERSAO_APP = 'v16';
+const VERSAO_APP = 'v17';
 const DADO_VELHO_MIN = 60;            // decisão do dono, 02/11: dado com mais de 1h fica vermelho
 
 async function gh(caminho, opcoes = {}) {
@@ -316,6 +316,10 @@ function faisca(ss) {
 
 const pendentes = () => (estado.acoes || []).filter((a) => a.estado === 'simulada');   // estado REAL: simulada
 function esperando() {
+  // 02/12: a conta oficial vem do servidor (pendentes_dono) — a MESMA do painel do Mac e do selo do
+  // ícone. A conta local fica só de reserva para quando o bloco do servidor faltar.
+  const P = estado.pendentes_dono_partes;
+  if (P && estado.pendentes_dono != null) return { pend: P.acoes || 0, decis: P.decisoes || 0, tarefas: P.tarefas || 0, total: estado.pendentes_dono };
   const pend = pendentes().length;
   const decis = (estado.escritorio?.mesa?.decisoes || []).length;
   const tarefas = (estado.escritorio?.mesa?.tarefas || []).filter((t) => t.depende === 'dono').length;
@@ -398,7 +402,24 @@ function itensPrecisa() {
     det: `Parada há ${t.dias} dias. O texto fica na mesa (pode citar aluno).`, bruto: t,
     sim: 'Abrir na mesa', nao: null, fazer: () => irPara('mesa', 's-tarefas'),
   });
-  return L;
+  const U = urgPorChave();
+  L.forEach((x) => { const u = U.get(chaveServidor(x.chave)); if (u) { x.urgente = true; x.motivo = u.motivo; } });
+  if (foco) {
+    if (idadeMin() > DADO_VELHO_MIN) L[0].urgente = true;   // foto velha: tudo o resto pode estar errado
+    // no foco entram também os pedidos e rodadas que falharam (urgentes pela regra do servidor).
+    // O TEXTO do pedido não vem (pode citar lead — decisão da v15): só quem e o quê aconteceu.
+    (estado.foco || []).filter((f) => f.urgente && (f.tipo === 'despacho' || f.tipo === 'execucao')).forEach((f) => {
+      const id = f.chave.slice(f.chave.indexOf(':') + 1);
+      const d = f.tipo === 'despacho' ? (estado.despachos || []).find((x) => x.id === id) : (estado.execucoes || []).find((x) => x.id === id);
+      L.push({
+        chave: f.chave, tipo: 'falha', rotulo: f.tipo === 'despacho' ? (d?.estado === 'falhou' ? 'Pedido que falhou' : 'Pedido parado') : 'Rodada que falhou',
+        titulo: d?.cargo ? `${nomeCargo(d.cargo)}: ${f.tipo === 'despacho' ? (d.estado === 'falhou' ? 'o pedido não foi concluído' : 'o pedido está parado na fila') : 'a rodada saiu com erro'}` : (f.tipo === 'despacho' ? 'Um pedido à frota precisa de olho' : 'Uma rodada saiu com erro'),
+        det: '', idade: d?.quando ? ha(segDesde(d.quando)) : '', bruto: d || {},
+        urgente: true, motivo: f.motivo, sim: f.tipo === 'despacho' ? 'Ver o pedido' : 'Ver a rodada', nao: null,
+      });
+    });
+  }
+  return foco ? L.filter((x) => x.urgente) : L;
 }
 
 const letraDe = (o, i) => (String(o).match(/^\s*([A-Z])\)/) || [, String.fromCharCode(65 + i)])[1];
@@ -406,6 +427,7 @@ const letraDe = (o, i) => (String(o).match(/^\s*([A-Z])\)/) || [, String.fromCha
 function cartaoHTML(it) {
   const env = enviados.get(it.chave);
   const topo = `<div class="cartao-topo"><span class="tipo ${it.tipo}"><i></i>${esc(it.rotulo)}</span>
+    ${it.urgente ? `<span class="urg">${esc(it.motivo || 'urgente')}</span>` : ''}
     <span class="idade">${esc(env || it.idade || '')}</span></div>`;
   let corpo = `<h3>${esc(it.titulo)}</h3>${it.det ? `<p class="det">${esc(it.det)}</p>` : ''}`;
   if (it.opcoes) {
@@ -426,11 +448,16 @@ function desenharCartoes() {
   const itens = itensPrecisa();
   chip('n-precisa', itens.length);
   const box = $('#cartoes');
-  const LIM = 4, mostra = verTodos ? itens : itens.slice(0, LIM);   // lista longa vira parede
+  const LIM = foco ? 99 : 4, mostra = verTodos ? itens : itens.slice(0, LIM);   // lista longa vira parede
   box.innerHTML = itens.length
     ? mostra.map(cartaoHTML).join('') + (itens.length > LIM
       ? `<button class="btn suave mais" type="button">${verTodos ? 'Mostrar menos' : `Mostrar mais ${itens.length - LIM}`}</button>` : '')
-    : '<div class="cartao vidro vazio"><b>Nada esperando o senhor.</b>A frota segue trabalhando sozinha.</div>';
+    : foco ? '<div class="cartao vidro vazio"><b>Nada urgente agora.</b>O resto continua na fila — saia do foco para ver.</div>'
+      : '<div class="cartao vidro vazio"><b>Nada esperando o senhor.</b>A frota segue trabalhando sozinha.</div>';
+  const faixa = $('#foco-faixa');
+  faixa.hidden = !foco;
+  if (foco) faixa.innerHTML = `<span><b>Modo foco</b> · só o urgente: ${itens.length ? plural(itens.length, 'item', 'itens') : 'nada agora'}.</span><button class="btn fantasma" type="button" id="sair-foco">Sair do foco</button>`;
+  const sf = $('#sair-foco'); if (sf) sf.addEventListener('click', alternarFoco);
   const mais = $('.mais', box);
   if (mais) mais.addEventListener('click', () => { verTodos = !verTodos; desenharCartoes(); });
   box.querySelectorAll('.cartao[data-chave]').forEach((el) => {
@@ -446,6 +473,7 @@ function desenharCartoes() {
 // O que cada lado faz, por tipo. Só aprovação e decisão GRAVAM (há canal pela ponte); o resto
 // navega ou abre a prova — nunca finge que gravou.
 function executar(it, lado, el) {
+  if (it.tipo === 'falha') return abrirChave(it.chave);
   if (it.tipo === 'aprovacao') return confirmarAcao(it.bruto, lado === 'sim' ? 'aprovar' : 'rejeitar', el, it.chave);
   if (lado !== 'sim') return null;
   if (it.fazer) return it.fazer();
@@ -1001,6 +1029,271 @@ function rAcessos() {
     + 'Decisões saem cifradas e assinadas; o Mac recusa decisão repetida ou com mais de 15 min.';
 }
 
+// ═══════════════════════ AS 8 MELHORIAS (02/12, espelho do painel do Mac 11d8445) ═══════════════════════
+// Tudo que GRAVA sai pela mesma ponte cifrada de sempre (`decidir`): ordem, autonomia e visita.
+// Nenhum caminho novo, nenhum texto de pedido/dossiê na tela (pode citar aluno ou lead).
+
+// ── selo: o que espera o senhor, no ícone do app, no título e na aba Hoje ──
+function desenharSelo() {
+  const n = esperando().total;
+  document.title = n ? `(${n}) Escritório` : 'Escritório';
+  $('#m-hoje').textContent = n ? (n > 99 ? '99+' : String(n)) : '';
+  $('#m-hoje').setAttribute('aria-label', n ? `${n} esperando o senhor` : '');
+  // Badging API: existe no app instalado na tela de início (iOS 16.4+). Sem ela, fica só o selo da aba.
+  try {
+    if (n && navigator.setAppBadge) navigator.setAppBadge(n).catch(() => {});
+    else if (!n && navigator.clearAppBadge) navigator.clearAppBadge().catch(() => {});
+  } catch { /* aparelho sem o recurso */ }
+}
+
+// ── "Enquanto o senhor estava fora" ─────────────────────────────────────
+// Some no "Entendi" (guardado pelo `desde`: uma ausência nova volta a mostrar).
+const FORA_VISTO = 'escritorio.fora.visto';
+const nomeQuem = (q) => {
+  const dir = estado?.escritorio?.diretoria || [];
+  const d = dir.find((x) => x.id === q) || dir.find((x) => x.agente === q);
+  return d ? cargo(d.nome) : legivel(q || '?');
+};
+function desenharFora() {
+  const F = estado.enquanto_fora, sec = $('#p-fora');
+  const f = F?.feito || {};
+  const novidade = F && ((f.execucoes_ok || 0) + (f.acoes_aplicadas || 0) + (F.n_falhou || 0) + (F.n_esperando || 0)) > 0;
+  if (!novidade || lido(FORA_VISTO) === F.desde) { sec.hidden = true; sec.innerHTML = ''; return; }
+  const quando = new Date(F.desde * 1000);
+  const hoje = new Date().toDateString() === quando.toDateString();
+  const hora = quando.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const desde = F.origem === 'sem-carimbo'
+    ? `nas últimas ${Math.round(F.horas)} h · sem registro da sua última visita`
+    : `desde ${hoje ? 'hoje' : quando.toLocaleDateString('pt-BR', { weekday: 'long' })} às ${hora} · ${Math.round(F.horas)} h fora`;
+  const item = (x, cls) => linha({
+    av: iniciais(nomeQuem(x.quem)) || '?', cls,
+    html: `<b>${esc(nomeQuem(x.quem))}</b> ${esc(x.texto === 'despacho falhou' ? 'não concluiu um pedido' : String(x.texto || '').replace(/^saiu com rc=\d+$/, 'teve uma rodada que saiu com erro'))}${x.novo ? ' <span class="pilula vivo">novo</span>' : ''}`,
+    meta: `${ha(segDesde(x.quando))} · ${x.tipo === 'despacho' ? 'pedido' : x.tipo === 'execucao' ? 'rodada' : 'aprovação'}`,
+    abrir: abrivel(() => abrirChave(`${x.tipo}:${x.id}`)),
+  });
+  const LIM = 3;
+  const porAg = Object.entries(f.por_agente || {}).sort((a, b) => b[1] - a[1]);
+  sec.innerHTML = `<div class="secao-topo"><h2 id="t-fora">Enquanto o senhor estava fora</h2></div>
+    <p class="fora-desde">${esc(desde)}</p>
+    <p class="fora-lead"><b>${f.execucoes_ok || 0}</b> rodada${f.execucoes_ok === 1 ? '' : 's'} terminaram bem${f.acoes_aplicadas ? ` · <b>${f.acoes_aplicadas}</b> aç${f.acoes_aplicadas === 1 ? 'ão aplicada' : 'ões aplicadas'}` : ''}${f.minutos_devolvidos ? ` · <b>${f.minutos_devolvidos} min</b> devolvidos` : ''}${F.n_falhou ? ` · <span class="ruim"><b>${F.n_falhou}</b> falharam</span>` : ''}${F.n_esperando ? ` · <b>${F.n_esperando}</b> esperando o senhor${F.n_esperando_novos ? ` (${F.n_esperando_novos} novas)` : ''}` : ''}.</p>
+    ${porAg.length ? `<div class="pilulas fora-quem">${porAg.slice(0, 6).map(([a, n]) => `<span class="pilula">${esc(nomeQuem(a))} · ${n}</span>`).join('')}</div>` : ''}
+    ${F.n_falhou ? `<p class="sub-t">O que falhou</p>${lista(F.falhou.slice(0, LIM).map((x) => item(x, 'erro')))}${F.n_falhou > LIM ? `<p class="nota">e mais ${F.n_falhou - LIM} em Frota → Rodadas.</p>` : ''}` : ''}
+    ${F.n_esperando ? `<p class="sub-t">Esperando o senhor</p>${lista(F.esperando.slice(0, LIM).map((x) => item(x, 'vivo')))}${F.n_esperando > LIM ? `<p class="nota">e mais ${F.n_esperando - LIM} na Mesa.</p>` : ''}` : ''}
+    <div class="botoes"><button class="btn fantasma" type="button" id="fora-ok">Entendi</button></div>`;
+  sec.hidden = false;
+  $('#fora-ok').addEventListener('click', () => { guardar(FORA_VISTO, F.desde); sec.hidden = true; });
+}
+
+// abre o lugar certo a partir de uma chave do servidor ("despacho:P…", "acao:A…", "execucao:P…"…)
+function abrirChave(k) {
+  const i = k.indexOf(':'), tipo = k.slice(0, i), id = k.slice(i + 1);
+  if (tipo === 'despacho') { const d = (estado.despachos || []).find((x) => x.id === id); if (d) return abrirDespacho(d); }
+  if (tipo === 'execucao') { const x = (estado.execucoes || []).find((y) => y.id === id); if (x) return abrirRodada(x); }
+  if (tipo === 'acao') return irPara('mesa', 's-aprovacoes');
+  if (tipo === 'decisao') return irPara('mesa', 's-decisoes');
+  if (tipo === 'tarefa') return irPara('mesa', 's-tarefas');
+  if (tipo === 'alarme') return irPara('sistema');
+  avisar('Esse item já saiu das últimas leituras do escritório.');
+}
+
+// ── modo foco: só o urgente (regra do servidor, estado.foco) ─────────────
+const FOCO = 'escritorio.foco';
+let foco = lido(FOCO) === true;
+const urgPorChave = () => new Map((estado?.foco || []).filter((f) => f.urgente).map((f) => [f.chave, f]));
+// o cartão da mesa usa "mesa:D…"; o servidor chama a mesma coisa de "decisao:D…"
+const chaveServidor = (k) => k.replace(/^mesa:/, 'decisao:');
+function aplicarFoco() {
+  document.body.classList.toggle('modo-foco', foco);
+  const b = $('#b-foco');
+  b.setAttribute('aria-pressed', String(foco));
+  b.setAttribute('aria-label', foco ? 'Sair do modo foco' : 'Modo foco: mostrar só o urgente');
+}
+function alternarFoco() {
+  foco = !foco;
+  guardar(FOCO, foco);
+  verTodos = false;
+  aplicarFoco();
+  if (areaAtual !== 'hoje') irPara('hoje'); else scrollTo(0, 0);
+  if (estado) desenharCartoes();
+  avisar(foco ? 'Modo foco: só o urgente.' : 'Foco desligado: tudo de volta.', '', 1800);
+}
+
+// ── dar uma ordem: pela ponte, com `acao: ordem` (o Mac grava de qual aparelho veio) ──
+const enviadasOrdem = [];   // o que saiu NESTA abertura; o Mac aplica em até 1 min
+function rOrdem() {
+  const f = $('#form-ordem');
+  const dir = estado.escritorio?.diretoria || [];
+  f.hidden = !dir.length;
+  if (!dir.length) return;
+  if (document.activeElement !== f.cargo && f.cargo.options.length !== dir.length + 1) {
+    const v = f.cargo.value;
+    f.cargo.innerHTML = '<option value="">Escolha o diretor…</option>'
+      + dir.map((c) => `<option value="${esc(c.id)}">${esc(cargo(c.nome))}</option>`).join('');
+    f.cargo.value = v;
+  }
+  $('#ordens-enviadas').innerHTML = enviadasOrdem.map((o) => linha({
+    av: iniciais(nomeCargo(o.cargo)), cls: 'vivo',
+    html: `Ordem a <b>${esc(nomeCargo(o.cargo))}</b> enviada`,
+    meta: `${o.hora} · o Mac aplica em até 1 min (vale por 15) · depois aparece em Rodadas`,
+  })).join('');
+}
+function prepararOrdem(cargoId) {
+  fecharGaveta();
+  irPara('frota', 'p-ordem');
+  const f = $('#form-ordem');
+  if (cargoId) f.cargo.value = cargoId;
+}
+function confirmarOrdem(cargoId, texto) {
+  const d = (estado.escritorio?.diretoria || []).find((x) => x.id === cargoId);
+  if (!d) return avisar('Escolha um diretor da lista.', 'ruim');
+  texto = String(texto || '').trim();
+  if (texto.length < 15) return avisar('Ordem curta demais: escreva ao menos 15 caracteres, para ninguém precisar adivinhar.', 'ruim', 5200);
+  const equipe = (d.equipe || []).filter((x) => x && x !== '-');
+  abrirConfirma({
+    tag: 'Vai executar de verdade · pela ponte cifrada',
+    titulo: `Mandar para ${cargo(d.nome)}?`,
+    texto: `Quem recebe: ${d.agente}${equipe.length ? ` (com ${equipe.join(', ')})` : ''}. A ordem vira um pedido já aprovado pelo senhor, do iPhone, e passa pela cerca dos irreversíveis antes de rodar.\n\n“${texto}”`,
+    sim: 'Mandar a ordem',
+    fazer: async () => {
+      await decidir('ordem', [], '', { cargo: d.id, texto });
+      enviadasOrdem.unshift({ cargo: d.id, hora: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) });
+      $('#form-ordem').texto.value = '';
+      avisar(`Ordem enviada ao ${cargo(d.nome)} — o Mac aplica em até 1 min (vale por 15).`, 'bom', 5200);
+    },
+  });
+}
+
+// ── placar e autonomia (estado.placar, estado.autonomia) ────────────────
+const TIPO_ACAO = { dinheiro: 'dinheiro', destrutivo: 'apagar ou destruir', contato: 'falar com aluno ou lead', infra: 'infraestrutura', conserto: 'conserto', investigacao: 'investigação', outro: 'outros' };
+const autoEnviada = new Map();   // "agente|tipo" (ou "geral") → texto: pedido já saiu nesta abertura
+// Estado de UM par (agente, tipo). Quem decide é o servidor; a tela só traduz.
+function estadoAuto(agente, t) {
+  const A = estado.autonomia || {};
+  if ((A.revogados || []).some((r) => r.agente === agente && r.tipo === t.tipo)) return { k: 'revogado', txt: 'revogado pelo senhor', cls: 'erro' };
+  if (t.automatico) return { k: 'auto', txt: 'automático', cls: 'vivo' };
+  const passaria = t.elegivel || (A.pares_que_passariam || []).some((r) => r.agente === agente && r.tipo === t.tipo);
+  if (passaria) return { k: 'candidato', txt: A.ligada ? 'candidato' : 'candidato · autonomia desligada', cls: 'ok' };
+  return { k: 'manual', txt: A.ligada ? 'manual' : 'desligada', cls: '', porque: t.bloqueio || '' };
+}
+const placarDe = (nome) => (estado.placar?.agentes || []).find((a) => a.agente === nome);
+// quem responde por este agente: o próprio diretor, ou "time do Diretor X"
+function chefeDe(ag) {
+  const dir = estado.escritorio?.diretoria || [];
+  const d = dir.find((x) => x.agente === ag);
+  if (d) return cargo(d.nome);
+  const t = dir.find((x) => (x.equipe || []).includes(ag));
+  return t ? `time do ${cargo(t.nome)}` : '';
+}
+function rPlacar() {
+  const P = estado.placar, A = estado.autonomia;
+  if (!P) { $('#placar').innerHTML = falta(estado.extras_erro?.placar || 'placar'); chip('c-placar', '?', true); return; }
+  const pr = P.premissas || {};
+  const regra = `Só vira automático o par com ${Math.round((pr.corte ?? 0.9) * 100)}% de chance de aceite acima de ${Math.round((pr.base_aceite ?? 0.8) * 100)}%`;
+  let cab;
+  if (A) {
+    const quando = A.ligada_em ? `${ddmm(A.ligada_em)} ${String(A.ligada_em).slice(11, 16)}` : '';
+    const nAuto = (A.pares_automaticos || []).length, nPass = (A.pares_que_passariam || []).length;
+    const env = autoEnviada.get('geral');
+    cab = `<div class="auto-cab">
+      <span class="pilula ${A.ligada ? 'vivo' : ''}">autonomia ${A.ligada ? 'ligada' : 'desligada'}</span>
+      ${A.ligada ? `<button class="btn fantasma mini-btn" type="button" data-auto="desligar"${env ? ' disabled' : ''}>${env ? esc(env) : 'Desligar'}</button>` : ''}
+      <p class="auto-cab-txt">${A.ligada ? `Ligada${quando ? ` em ${esc(quando)}` : ''} pelo terminal do Mac${A.ligada_por ? ` (${esc(String(A.ligada_por).split('@').pop())})` : ''}. ` : ''}${regra}. Nunca: ${(A.nunca || []).map((t) => esc(TIPO_ACAO[t] || t)).join(', ')}. ${nAuto ? `<b>${plural(nAuto, 'par automático', 'pares automáticos')}</b>.` : nPass ? `${plural(nPass, 'par passaria', 'pares passariam')}.` : 'Hoje nenhum par passa.'}</p>
+    </div>`;
+  } else cab = falta(estado.extras_erro?.autonomia || 'autonomia');
+  const ags = [...(P.agentes || [])].sort((a, b) => (b.propostas - a.propostas) || (b.execucoes - a.execucoes));
+  const linhas = ags.map((p) => {
+    const falhas = (p.falhas_execucao || 0) + (p.falhas_acao || 0);
+    const pares = (p.por_tipo || []).map((t) => ({ t, st: estadoAuto(p.agente, t) }));
+    const auto = pares.filter((x) => x.st.k === 'auto'), cand = pares.filter((x) => x.st.k === 'candidato');
+    const autoTxt = auto.length ? `automático: ${auto.map((x) => TIPO_ACAO[x.t.tipo] || x.t.tipo).join(', ')}`
+      : cand.length ? `candidato: ${cand.map((x) => TIPO_ACAO[x.t.tipo] || x.t.tipo).join(', ')}` : '';
+    const chefe = chefeDe(p.agente);
+    return linha({
+      av: legivel(p.agente).slice(0, 2), cls: auto.length ? 'vivo' : cand.length ? 'ok' : falhas ? 'erro' : '',
+      html: `<b>${esc(legivel(p.agente))}</b>${chefe ? ` <span class="mudo">· ${esc(chefe)}</span>` : ''}
+        <span class="pl-aceite">aceite ${p.aceite ? `<b>${esc(p.aceite.texto)}</b>` : '<span class="mudo">sem julgamento seu ainda</span>'}</span>`,
+      meta: `${plural(p.propostas, 'proposta', 'propostas')}${p.automaticas ? ` (${p.automaticas} pela alçada)` : ''} · ${p.minutos_devolvidos || 0} min devolvidos · <span class="${falhas ? 'ruim' : ''}">${plural(falhas, 'falha', 'falhas')}</span> em ${p.execucoes || 0}${autoTxt ? ` · <span class="pilula ${auto.length ? 'vivo' : 'ok'}">${esc(autoTxt)}</span>` : ''}`,
+      abrir: abrivel(() => abrirAgenteSolto(p.agente)),
+    });
+  });
+  $('#placar').innerHTML = `${cab}${linhas.length ? listaCurta(linhas, 8) : vazio('Nenhum agente com proposta ou rodada medida.')}
+    <p class="nota">Aceite conta só o julgamento do senhor; a faixa diz quanto ainda é incerto. Toque num agente para ver por tipo de ação e revogar. Premissas: base ${Math.round((pr.base_aceite ?? 0.8) * 100)}%, corte ${Math.round((pr.corte ?? 0.9) * 100)}%.</p>`;
+  chip('c-placar', ags.length);
+}
+function blocoPlacar(nomes) {
+  if (!estado.placar) return `<p class="g-sec">Placar</p>${falta(estado.extras_erro?.placar || 'placar')}`;
+  const ps = nomes.map(placarDe).filter(Boolean);
+  if (!ps.length) return '<p class="g-sec">Placar</p><p class="g-texto">Nenhuma proposta nem rodada medida para este time ainda.</p>';
+  return `<p class="g-sec">Placar e autonomia</p>${ps.map((p) => {
+    const falhas = (p.falhas_execucao || 0) + (p.falhas_acao || 0);
+    return `<div class="g-placar">
+      <p class="g-placar-t"><b>${esc(legivel(p.agente))}</b></p>
+      <p class="g-placar-l">aceite <b>${p.aceite ? esc(p.aceite.texto) : 'sem julgamento seu ainda'}</b> · ${plural(p.propostas, 'proposta', 'propostas')}${p.automaticas ? ` (${p.automaticas} pela alçada)` : ''} · ${p.minutos_devolvidos || 0} min devolvidos · <span class="${falhas ? 'ruim' : ''}">${plural(falhas, 'falha', 'falhas')}</span> em ${p.execucoes || 0} execuções</p>
+      ${(p.por_tipo || []).length ? `<ul class="auto-lista">${p.por_tipo.map((t) => {
+        const st = estadoAuto(p.agente, t);
+        const env = autoEnviada.get(`${p.agente}|${t.tipo}`);
+        const bt = env ? `<span class="pilula aviso">${esc(env)}</span>`
+          : st.k === 'auto' ? `<button class="btn fantasma mini-btn" type="button" data-auto="revogar" data-ag="${esc(p.agente)}" data-tp="${esc(t.tipo)}">Revogar</button>`
+          : st.k === 'revogado' ? `<button class="btn suave mini-btn" type="button" data-auto="restaurar" data-ag="${esc(p.agente)}" data-tp="${esc(t.tipo)}">Desfazer revogação</button>` : '';
+        return `<li><span class="auto-tipo">${esc(TIPO_ACAO[t.tipo] || t.tipo)}</span>
+          <span class="auto-aceite">${t.aceite ? esc(t.aceite.texto) : `${t.propostas} sem julgamento`}</span>
+          <span class="pilula ${st.cls}">${esc(st.txt)}</span>${bt}
+          ${st.porque ? `<small class="auto-porque">${esc(st.porque)}</small>` : ''}</li>`;
+      }).join('')}</ul>` : ''}
+    </div>`;
+  }).join('')}`;
+}
+function confirmarAutonomia(operacao, agente, tipo) {
+  const T = TIPO_ACAO[tipo] || tipo, nome = legivel(agente || '');
+  const txt = {
+    revogar: [`Revogar a autonomia de ${nome} em ${T}?`, 'As próximas propostas desse tipo voltam a esperar o seu julgamento. O que já rodou fica como está.', 'Revogar', true],
+    restaurar: [`Desfazer a revogação de ${nome} em ${T}?`, 'O par volta a seguir a régua: só vira automático se continuar passando na conta de aceite.', 'Desfazer', false],
+    desligar: ['Desligar a autonomia inteira?', 'Nenhuma proposta passa sozinha; tudo volta a esperar o senhor. Religar só pelo terminal do Mac (gestao.py autonomia ligar) — o app não liga.', 'Desligar', true],
+  }[operacao];
+  if (!txt) return;
+  abrirConfirma({
+    tag: 'Grava de verdade · autonomia · pela ponte cifrada', titulo: txt[0], texto: txt[1], sim: txt[2], perigo: txt[3],
+    fazer: async () => {
+      await decidir('autonomia', [], '', operacao === 'desligar' ? { operacao } : { operacao, agente, tipo });
+      const chave = operacao === 'desligar' ? 'geral' : `${agente}|${tipo}`;
+      autoEnviada.set(chave, `${operacao === 'revogar' ? 'revogação' : operacao === 'restaurar' ? 'desfazer' : 'desligar'} enviado`);
+      avisar('Enviado — o Mac grava em até 1 min (vale por 15).', 'bom');
+      if ($('#gaveta').classList.contains('on')) fecharGaveta();
+    },
+  });
+}
+
+// ── dossiês: só o ÍNDICE vem pela ponte (tipo, data, agente). O texto cita aluno: fica no Mac ──
+const ROT_DOSSIE = { RENOVACOES: 'Renovações', DIETA: 'Dieta', DIETAS: 'Dietas', BRIEFING: 'Briefing', FEEDBACK: 'Feedback', OUTRO: 'Outro' };
+function blocoDossies(nomes) {
+  const ds = (estado.dossies || []).filter((x) => nomes.includes(x.agente)).sort((a, b) => String(b.data).localeCompare(String(a.data)));
+  if (!ds.length) return '<p class="g-sec">Dossiês</p><p class="g-texto">Nenhum dossiê deste time.</p>';
+  return `<p class="g-sec">Dossiês <span class="g-cont">${ds.length}</span></p>
+    <p class="nota">Aqui só o título e a data. O conteúdo fica no Mac: pode citar aluno, então não viaja pela ponte. Abra no painel do Mac, na gaveta deste diretor.</p>
+    <ul class="lista g-dossies">${ds.slice(0, 12).map((x) => `<li class="lin">
+      <span class="av">${esc((ROT_DOSSIE[x.tipo] || x.tipo || '?').slice(0, 2))}</span>
+      <span class="txt"><b>${esc(ROT_DOSSIE[x.tipo] || x.tipo)}</b><span class="meta">${esc(ddmm(String(x.data || '0000-00-00')))} · ${esc(legivel(x.agente || ''))}</span></span></li>`).join('')}</ul>
+    ${ds.length > 12 ? `<p class="nota">Mostrando os 12 mais novos de ${ds.length}.</p>` : ''}`;
+}
+
+// agente fora da diretoria (ex.: analista-cripto) também tem gaveta: placar + dossiês
+function abrirAgenteSolto(nome) {
+  const dir = (estado.escritorio?.diretoria || []).find((x) => x.agente === nome || (x.equipe || []).includes(nome));
+  if (dir) { const ag = diretores().find((a) => a.id === dir.id); if (ag) return abrirAgente(ag); }
+  abrirGaveta(`<p class="g-tipo">Agente · fora da diretoria</p><h2 class="g-titulo" id="gaveta-titulo">${esc(legivel(nome))}</h2>
+    <p class="g-funcao">Não responde a nenhum diretor: recebe pedido direto pela frota.</p>
+    ${blocoPlacar([nome])}${blocoDossies([nome])}`);
+}
+
+// ── visita: o app abriu → o Mac carimba (é o "desde" do "enquanto o senhor estava fora") ──
+// No máximo uma a cada 10 min (mesma régua de "visita nova" do servidor): cada uma é um commit no ramo.
+const VISTO_ULT = 'escritorio.visto.ultimo';
+async function avisarVisita() {
+  const ult = Number(lido(VISTO_ULT, 0));
+  if (Date.now() - ult < 10 * 60 * 1000) return;
+  try { await decidir('visto', []); guardar(VISTO_ULT, Date.now()); } catch { /* visita é carimbo, não decisão: falhar não atrapalha o uso */ }
+}
+
 // ═════════════════════════════════ GAVETA ════════════════════════════════
 function abrirGaveta(html) {
   $('#gaveta-corpo').innerHTML = html;
@@ -1059,6 +1352,9 @@ function abrirAgente(ag) {
     <p class="g-sec">Quem trabalha aqui</p><p class="g-texto">${esc(equipe || 'cadeira vaga')}</p>
     <p class="g-sec">Últimas rodadas</p>
     <div class="codigos">${exs.length ? exs.map(codigoExec).join('') : '<p class="g-texto">Nenhuma nas últimas 40 execuções.</p>'}</div>
+    ${blocoPlacar([d.agente, ...(d.equipe || [])])}
+    ${blocoDossies([d.agente, ...(d.equipe || [])])}
+    <div class="botoes g-rodape-acoes"><button class="btn fantasma" type="button" data-g-ordem="${esc(d.id)}">Dar uma ordem a este diretor</button></div>
     <details class="alcada"><summary>O que este cargo pode e não pode fazer</summary><p>${esc(d.alcada || '—')}</p></details>`);
 }
 function abrirRodada(x) {
@@ -1092,6 +1388,7 @@ function abrirAprovacao(b) {
     <div class="codigos"><div class="codigo"><span>${esc(b.id)}</span><span>${esc(b.acao || '')}</span><span>${esc(b.quando || '')}</span></div></div>`);
 }
 function abrirItem(it) {
+  if (it.tipo === 'falha') return abrirChave(it.chave);
   const b = it.bruto || {};
   if (it.tipo === 'aprovacao') return abrirAprovacao(b);
   if (it.tipo === 'alarme' && b.id) {
@@ -1152,11 +1449,16 @@ function pintar() {
   abridores = [];
   pintarIdade();
   desenharTopo();
+  aplicarFoco();
+  desenharSelo();
+  desenharFora();
   desenharNumeros();
   desenharCartoes();
   desenharFeed();
   desenharNucleo();
+  rOrdem();
   rDiretoria();
+  rPlacar();
   const o = organograma();
   $('#organo').innerHTML = o.organo;
   chip('c-organo', o.total);
@@ -1212,6 +1514,7 @@ addEventListener('DOMContentLoaded', () => {
       irPara('hoje');
       pintar();
       nucleo.ligar();
+      avisarVisita();   // carimbo da visita: sem await, não segura a tela
     } catch (err) {
       campo.value = '';
       $('#medida').hidden = true;   // a medida é da tentativa ATUAL; velha mente
@@ -1239,6 +1542,8 @@ addEventListener('DOMContentLoaded', () => {
       if (a) confirmarAcao(a, ap.dataset.aprovar ? 'aprovar' : 'rejeitar', ap.closest('article'));
       return;
     }
+    const au = ev.target.closest('#placar [data-auto]');
+    if (au) return confirmarAutonomia(au.dataset.auto);
     const op = ev.target.closest('#decisoes [data-opcao]');
     if (op) {
       const d = (estado?.escritorio?.mesa?.decisoes || []).find((x) => x.id === op.closest('[data-mesa]').dataset.mesa);
@@ -1249,6 +1554,20 @@ addEventListener('DOMContentLoaded', () => {
     if (ev.key !== 'Enter') return;
     const ab = ev.target.closest('.lin[data-abrir]');
     if (ab) abridores[Number(ab.dataset.abrir)]?.();
+  });
+
+  // dentro da gaveta (o conteúdo é trocado a cada abertura: ouvinte delegado no corpo)
+  $('#gaveta-corpo').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-auto],[data-g-ordem]');
+    if (!b) return;
+    if (b.dataset.auto) return confirmarAutonomia(b.dataset.auto, b.dataset.ag, b.dataset.tp);
+    if (b.dataset.gOrdem) return prepararOrdem(b.dataset.gOrdem);
+  });
+  $('#b-foco').addEventListener('click', alternarFoco);
+  $('#form-ordem').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const f = ev.currentTarget;
+    confirmarOrdem(f.cargo.value, f.texto.value);
   });
 
   $('#confirma-nao').addEventListener('click', fecharConfirma);
